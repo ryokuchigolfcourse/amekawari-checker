@@ -219,6 +219,7 @@ def parse_hourly_forecast(html: str, base_dt: Optional[datetime] = None) -> List
     date_pat = re.compile(r"^(\d{1,2})日\([日月火水木金土]\)$")
     hour_pat = re.compile(r"^(\d{1,2})$")
     num_pat = re.compile(r"^\d+(?:\.\d+)?$")
+    temp_pat = re.compile(r"^[-−‐–ー]?\d+(?:\.\d+)?$")  # 冬は氷点下（-1 など）もある
 
     results: List[HourlyForecast] = []
     current_date: Optional[date] = None
@@ -253,7 +254,7 @@ def parse_hourly_forecast(html: str, base_dt: Optional[datetime] = None) -> List
                     i + 4 < n
                     and num_pat.match(lines[i + 1])
                     and lines[i + 2] == "mm"
-                    and num_pat.match(lines[i + 3])
+                    and temp_pat.match(lines[i + 3])
                     and lines[i + 4] == "℃"
                 ):
                     rain_mm = float(lines[i + 1])
