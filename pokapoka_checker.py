@@ -121,6 +121,13 @@ def _resolve_date(day_of_month: int, base_dt: datetime) -> date:
         return date(year, month, day_of_month)
 
 
+# ウェザーニュースの天気コード（アイコンのファイル名の数字）
+WX_CODE_LABELS = {
+    "100": "晴れ", "500": "快晴", "200": "くもり", "600": "うすぐもり",
+    "300": "雨", "650": "小雨", "400": "雪", "430": "みぞれ",
+    "550": "猛暑", "850": "大雨・嵐", "950": "大雪",
+}
+
 _WEATHER_WORD = re.compile(r"(快晴|薄曇|うす曇|晴|曇|くもり|雨|雪|霧|みぞれ|雷|あられ|ひょう)")
 
 
@@ -173,14 +180,12 @@ def _extract_weather(row) -> (Optional[str], List[str]):
                         label = str(v).strip()
                         break
     if label is None:
-        # 属性に文字が無い場合、ファイル名の天気コードから推定（100=晴れ）
+        # 属性に文字が無い場合、アイコンのファイル名（天気コード）から判定する。
+        # ウェザーニュース公式の天気コード表に基づく。
         for t in raw:
-            m = re.search(r"/(\d{3})(?:_\w+)?\.(?:png|svg|gif|webp)", t)
+            m = re.search(r"/wxicon/(?:\d+/)?(\d{3})\.(?:png|svg|gif|webp)", t)
             if m:
-                if m.group(1) == "100":
-                    label = "晴れ"
-                else:
-                    label = f"不明(code {m.group(1)})"
+                label = WX_CODE_LABELS.get(m.group(1), f"不明(code {m.group(1)})")
                 break
     return label, raw[:8]
 
