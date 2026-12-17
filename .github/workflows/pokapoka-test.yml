@@ -1,0 +1,33 @@
+name: ぽかぽか日和 テストメール（実データで判定・t.inoueのみ）
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: リポジトリ取得
+        uses: actions/checkout@v4
+
+      - name: Python セットアップ
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: ライブラリインストール
+        run: |
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: 判定スクリプト実行（実データ）
+        continue-on-error: true
+        run: python pokapoka_checker.py
+
+      - name: テストメール送信（t.inoue@tobu.net のみ）
+        env:
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          TEST_RECIPIENT: t.inoue@tobu.net
+          POKAPOKA_TEST: "1"
+        run: python pokapoka_notify.py
