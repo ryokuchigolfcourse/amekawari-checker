@@ -1,0 +1,80 @@
+name: ぽかぽか日和 自動判定
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: リポジトリ取得
+        uses: actions/checkout@v4
+
+      - name: Python セットアップ
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: ライブラリインストール
+        run: |
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: 対象日を計算（日本時間の翌日）
+        id: target_date
+        run: |
+          TARGET_DATE=$(TZ=Asia/Tokyo date -d "+1 day" +%F)
+          echo "value=${TARGET_DATE}" >> "$GITHUB_OUTPUT"
+          echo "[INFO] 対象日（翌日）: ${TARGET_DATE}"
+
+      - name: 状態確認（二重実行防止）
+        id: check_state
+        run: |
+          SAVED_DATE=""; HANDLED="False"
+          if [ -f pokapoka_state.json ]; then
+            SAVED_DATE=$(python3 -c "import json;print(json.load(open('pokapoka_state.json')).get('date',''))" 2>/dev/null || echo "")
+            HANDLED=$(python3 -c "import json;print(json.load(open('pokapoka_state.json')).get('handled',False))" 2>/dev/null || echo "False")
+          fi
+          echo "[INFO] 記録日: ${SAVED_DATE} / handled: ${HANDLED}"
+          if [ "${SAVED_DATE}" = "${{ steps.target_date.outputs.value }}" ] && [ "${HANDLED}" = "True" ]; then
+            echo "[INFO] 処理済みのためスキップします。"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 判定スクリプト実行
+        if: steps.check_state.outputs.skip != 'true'
+        id: judge
+        continue-on-error: true
+        run: python pokapoka_checker.py
+
+      - name: 結果を保存（確認用）
+        if: steps.check_state.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pokapoka-result
+          path: pokapoka_result.json
+
+      - name: メール通知（該当日のみ／判定エラー時は要確認アラート）
+        if: steps.check_state.outputs.skip != 'true'
+        env:
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+        run: python pokapoka_notify.py
+
+      - name: 状態を更新（判定が成功した場合のみ）
+        if: steps.check_state.outputs.skip != 'true' && steps.judge.outcome == 'success'
+        run: |
+          echo '{"date": "${{ steps.target_date.outputs.value }}", "handled": true}' > pokapoka_state.json
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add pokapoka_state.json
+          git diff --cached --quiet || git commit -m "update pokapoka_state.json (${{ steps.target_date.outputs.value }})"
+          for i in 1 2 3 4 5; do
+            git pull --rebase origin main && git push && break
+            echo "[WARN] push失敗。再試行します（${i}回目）"; sleep 5
+          done
